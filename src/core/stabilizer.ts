@@ -21,7 +21,7 @@ export interface StabilizerOptions {
 /** Nilai awal dari rancangan; disetel saat pengujian. */
 export const DEFAULT_STABILIZER: StabilizerOptions = {
   normal: { window: 5, minVotes: 4, minScore: 0.6 },
-  strict: { window: 7, minVotes: 6, minScore: 0.75 },
+  strict: { window: 7, minVotes: 6, minScore: 0.65 },
   strictClassIds: STRICT_CLASS_IDS,
   cooldownMs: 3000,
 }

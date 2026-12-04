@@ -17,9 +17,9 @@ describe('Stabilizer', () => {
     expect(s.push(det(0), 3500)).toBe(0)
   })
 
-  it('kelas ketat (Rp2.000/Rp20.000) butuh skor 0,75 dan jendela lebih panjang', () => {
+  it('kelas ketat (Rp2.000/Rp20.000) butuh skor 0,65 dan jendela lebih panjang', () => {
     const s = new Stabilizer()
-    const low = Array.from({ length: 7 }, (_, t) => s.push(det(3, 0.7), t * 100))
+    const low = Array.from({ length: 7 }, (_, t) => s.push(det(3, 0.6), t * 100))
     expect(low.every((r) => r === null)).toBe(true)
     s.reset()
     const ok = Array.from({ length: 7 }, (_, t) => s.push(det(3, 0.8), t * 100))
