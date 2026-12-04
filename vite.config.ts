@@ -35,6 +35,6 @@ export default defineConfig({
     }),
   ],
   worker: { format: 'es' },
-  server: { headers: isolation },
-  preview: { headers: isolation },
+  server: { headers: isolation, allowedHosts: ['.trycloudflare.com'] },
+  preview: { headers: isolation, allowedHosts: ['.trycloudflare.com'] },
 })
