@@ -25,6 +25,7 @@ export default function App() {
   const rafRef = useRef(0)
   const [status, setStatus] = useState<Status>('idle')
   const [message, setMessage] = useState('Tekan Mulai, lalu arahkan kamera ke uang.')
+  const emptyRef = useRef(0)
   const [ms, setMs] = useState<number | null>(null)
 
   const stop = useCallback(() => {
@@ -90,6 +91,8 @@ export default function App() {
           busyRef.current = false
           setMs(Math.round(m.ms))
           const top = m.detections[0] ? { classId: m.detections[0].classId, score: m.detections[0].score } : null
+          emptyRef.current = top ? 0 : emptyRef.current + 1
+          if (emptyRef.current === 8) setMessage('Mencari uang...')
           const announced = stabilizerRef.current.push(top, performance.now())
           if (announced !== null) {
             const text = speechText(announced)
