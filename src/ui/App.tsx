@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { speechText } from '../core/classes'
+import { classValue, speechText } from '../core/classes'
 import { letterbox, MODEL_SIZE } from '../core/preprocess'
 import { Stabilizer } from '../core/stabilizer'
 import type { WorkerIn, WorkerOut } from '../worker/inference.worker'
@@ -26,6 +26,8 @@ export default function App() {
   const [status, setStatus] = useState<Status>('idle')
   const [message, setMessage] = useState('Tekan Mulai, lalu arahkan kamera ke uang.')
   const emptyRef = useRef(0)
+  const debug = new URLSearchParams(window.location.search).has('debug')
+  const [raw, setRaw] = useState('')
   const [ms, setMs] = useState<number | null>(null)
 
   const stop = useCallback(() => {
@@ -91,6 +93,7 @@ export default function App() {
           busyRef.current = false
           setMs(Math.round(m.ms))
           const top = m.detections[0] ? { classId: m.detections[0].classId, score: m.detections[0].score } : null
+          if (debug) setRaw(m.detections.slice(0, 3).map((d) => `${classValue(d.classId)}:${d.score.toFixed(2)}`).join('  ') || '-')
           emptyRef.current = top ? 0 : emptyRef.current + 1
           if (emptyRef.current === 8) setMessage('Mencari uang...')
           const announced = stabilizerRef.current.push(top, performance.now())
@@ -107,7 +110,7 @@ export default function App() {
       setStatus('error')
       setMessage(err instanceof Error ? `Tidak bisa memulai: ${err.message}` : 'Tidak bisa memulai.')
     }
-  }, [sendFrame])
+  }, [sendFrame, debug])
 
   return (
     <main className="app">
@@ -127,6 +130,7 @@ export default function App() {
         </button>
       )}
       {ms !== null && <small>Inferensi: {ms} ms per bingkai</small>}
+      {debug && <small>Mentah: {raw}</small>}
     </main>
   )
 }
