@@ -55,7 +55,7 @@ export default function App() {
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
     const { drawW, drawH, dx, dy } = letterbox(video.videoWidth, video.videoHeight)
-    ctx.fillStyle = '#000'
+    ctx.fillStyle = 'rgb(114,114,114)' // abu-abu letterbox standar Ultralytics
     ctx.fillRect(0, 0, MODEL_SIZE, MODEL_SIZE)
     ctx.drawImage(video, dx, dy, drawW, drawH)
     const { data } = ctx.getImageData(0, 0, MODEL_SIZE, MODEL_SIZE)
