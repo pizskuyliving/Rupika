@@ -12,7 +12,22 @@ function speak(text: string) {
   window.speechSynthesis.cancel()
   const u = new SpeechSynthesisUtterance(text)
   u.lang = 'id-ID'
+  const voice = window.speechSynthesis.getVoices().find((v) => v.lang.replace('_', '-').startsWith('id'))
+  if (voice) u.voice = voice
   window.speechSynthesis.speak(u)
+}
+
+/** iOS hanya mengizinkan suara setelah ada ucapan yang dipicu sentuhan pengguna. */
+function unlockSpeech() {
+  if (!('speechSynthesis' in window)) return
+  const u = new SpeechSynthesisUtterance(' ')
+  u.volume = 0
+  window.speechSynthesis.speak(u)
+}
+
+/** Getar pendek (Android Chrome; iOS Safari tidak mendukung). */
+function buzz() {
+  if ('vibrate' in navigator) navigator.vibrate(150)
 }
 
 export default function App() {
@@ -65,6 +80,7 @@ export default function App() {
   }, [])
 
   const start = useCallback(async () => {
+    unlockSpeech()
     setStatus('loading')
     setMessage('Memuat model dan kamera...')
     try {
@@ -101,6 +117,7 @@ export default function App() {
             const text = speechText(announced)
             setMessage(text)
             speak(text)
+            buzz()
           }
         }
       }
