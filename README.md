@@ -13,7 +13,7 @@ npm test        # Vitest
 npm run build
 ```
 
-Letakkan model di `public/models/yolo11n_int8c.onnx` (YOLO11n INT8, 7 kelas). File model tidak ada di repo ini sampai diunggah.
+Model `public/models/yolo11n_int8c.onnx` (YOLO11n INT8, 7 kelas, 4,5 MB) sudah disertakan. Inferensi saat ini satu thread; multi-thread belum berjalan dan perlu diukur di ponsel.
 
 ## Struktur
 - `src/core`: logika tanpa UI (kelas, praproses, pascaproses, stabilisasi), diuji dengan Vitest.

@@ -19,9 +19,11 @@ const post = (msg: WorkerOut) => self.postMessage(msg)
 
 self.onmessage = async (e: MessageEvent<WorkerIn>) => {
   const msg = e.data
+  if (msg?.type !== 'init' && msg?.type !== 'frame') return
   try {
     if (msg.type === 'init') {
-      ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1
+      // TODO: multi-thread macet karena worker ORT memakai bundel worker ini; ukur di ponsel dulu
+      ort.env.wasm.numThreads = 1
       session = await ort.InferenceSession.create(msg.modelUrl, { executionProviders: ['wasm'] })
       post({ type: 'ready' })
       return
