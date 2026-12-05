@@ -6,4 +6,4 @@ Aplikasi web progresif (PWA) yang menyebutkan nominal uang kertas Rupiah lewat s
 Dibangun ulang dari awal (Desember 2026). Tahap sekarang: pipeline data dan training model di [`ml/`](ml/README.md). Aplikasi PWA menyusul setelah model final.
 
 ## Struktur
-- `ml/`: pemilihan dan penggabungan dataset, training YOLO11n (pembanding YOLOv8n), evaluasi, ekspor ONNX FP32/FP16/INT8.
+- `ml/`: pemilihan dan penggabungan dataset, training YOLO11n, evaluasi, ekspor ONNX FP32/FP16/INT8.

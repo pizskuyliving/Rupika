@@ -202,6 +202,12 @@ def _primary_class(recs: list[Record]) -> str:
 
 
 def assign_splits(records: list[Record], cfg: Config) -> None:
+    """Bagi kelompok ke train/val/test per strata kelas, diisi menurut JUMLAH GAMBAR (bukan kelompok).
+
+    Kelompok yang memuat gambar test benchmark dipaksa ke test. Kelompok lain diacak (seed) lalu
+    dimasukkan ke test/val selama masih muat di kuota gambar; kelompok yang terlalu besar untuk sisa
+    kuota jatuh ke train, sehingga satu kelompok raksasa tidak menggelembungkan test.
+    """
     groups: dict[int, list[Record]] = defaultdict(list)
     for r in records:
         groups[r.group].append(r)
@@ -218,18 +224,43 @@ def assign_splits(records: list[Record], cfg: Config) -> None:
     for _, gids in sorted(strata.items()):
         gids.sort()
         rng.shuffle(gids)
-        n = len(gids)
-        n_forced = sum(g in forced for g in gids)
-        n_test = max(0, round(n * cfg.split["test"]) - n_forced)
-        n_val = round(n * cfg.split["val"])
-        free = [g for g in gids if g not in forced]
-        for k, g in enumerate(free):
-            split_of[g] = "test" if k < n_test else ("val" if k < n_test + n_val else "train")
+        total = sum(len(groups[g]) for g in gids)
+        room = {
+            "test": round(total * cfg.split["test"]) - sum(len(groups[g]) for g in gids if g in forced),
+            "val": round(total * cfg.split["val"]),
+        }
         for g in gids:
             if g in forced:
                 split_of[g] = "test"
+                continue
+            size = len(groups[g])
+            for sp in ("test", "val"):
+                if size <= room[sp]:
+                    split_of[g] = sp
+                    room[sp] -= size
+                    break
+            else:
+                split_of[g] = "train"
     for r in records:
         r.split = split_of[r.group]
+
+
+def largest_groups(records: list[Record], k: int = 3) -> list[dict]:
+    """Ringkasan kelompok terbesar: ukuran, split, asal sumber, dan contoh nama berkas."""
+    groups: dict[int, list[Record]] = defaultdict(list)
+    for r in records:
+        groups[r.group].append(r)
+    out = []
+    for g in sorted(groups, key=lambda g: -len(groups[g]))[:k]:
+        rs = groups[g]
+        out.append({
+            "size": len(rs),
+            "split": rs[0].split,
+            "sources": dict(Counter(r.source for r in rs)),
+            "bases": len({(r.source, r.base) for r in rs}),
+            "examples": [f"{r.source}/{r.image.name}" for r in rs[:5]],
+        })
+    return out
 
 
 def write_dataset(records: list[Record], out: Path, cfg: Config) -> None:
@@ -275,6 +306,7 @@ def build_report(records, stats, overlap, cfg, sources) -> dict:
     group_sizes = Counter(r.group for r in records)
     return {
         "largest_group": max(group_sizes.values(), default=0),
+        "largest_groups": largest_groups(records),
         "groups": len(group_sizes),
         "sources": {
             s.id: {
@@ -328,6 +360,10 @@ def report_markdown(rep: dict) -> str:
     lines.append(f"Kelompok: {rep['groups']}, terbesar {rep['largest_group']} gambar. "
                  f"Kolom {BG} = jumlah gambar tanpa kotak. Seed {rep['seed']}, "
                  f"ambang dHash {rep['dedupe_max_dist']}, benchmark: {rep['benchmark'] or '-'}.")
+    for lg in rep.get("largest_groups", []):
+        src = ", ".join(f"{k} {v}" for k, v in lg["sources"].items())
+        lines.append(f"- kelompok {lg['size']} gambar ({lg['split']}; {src}; {lg['bases']} nama dasar), "
+                     f"contoh: {', '.join(lg['examples'][:3])}")
     return "\n".join(lines) + "\n"
 
 

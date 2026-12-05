@@ -1,8 +1,7 @@
-"""Latih model deteksi (YOLO11n utama, YOLOv8n pembanding) dengan pengaturan yang sama.
+"""Latih model deteksi YOLO11n.
 
 Contoh:
     python -m rupika_ml.train --model yolo11n.pt --name yolo11n
-    python -m rupika_ml.train --model yolov8n.pt --name yolov8n
 Setelah selesai, metrik split test langsung dihitung (rupika_ml.evaluate).
 """
 
@@ -18,7 +17,7 @@ from . import evaluate
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default="yolo11n.pt", help="bobot pralatih Ultralytics, mis. yolo11n.pt / yolov8n.pt")
+    ap.add_argument("--model", default="yolo11n.pt", help="bobot pralatih Ultralytics, mis. yolo11n.pt")
     ap.add_argument("--data", type=Path, default=Path("data/rupika/data.yaml"))
     ap.add_argument("--name", required=True, help="nama run, mis. yolo11n")
     ap.add_argument("--project", type=Path, default=Path("runs"))

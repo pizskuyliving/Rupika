@@ -115,3 +115,23 @@ def test_similar_images_with_different_labels_are_kept(tmp_path):
     a = json.loads((out / "report.json").read_text())["sources"]["a"]
     assert a["kept"] == 2 and a["dropped_duplicate"] == 1
     assert a["similar_but_different_labels"] == 1  # x2 bergabung ke pemimpin x1
+
+
+def test_assign_splits_by_image_count():
+    from pathlib import Path
+
+    from rupika_ml.config import load_config
+    from rupika_ml.labels import Box
+
+    cfg = load_config(Path(__file__).resolve().parents[1] / "configs" / "sources.yaml")
+    cfg.benchmark = None
+    recs = []
+    # satu kelompok raksasa (500 gambar) + 500 kelompok tunggal, semua kelas sama
+    for i in range(500):
+        recs.append(merge.Record("x", "train", Path(f"big{i}.jpg"), [Box(0, .5, .5, .2, .2)], "big", group=0))
+    for i in range(500):
+        recs.append(merge.Record("x", "train", Path(f"s{i}.jpg"), [Box(0, .5, .5, .2, .2)], f"s{i}", group=i + 1))
+    merge.assign_splits(recs, cfg)
+    n = {sp: sum(r.split == sp for r in recs) for sp in ("train", "val", "test")}
+    assert n["test"] == 100 and n["val"] == 100 and n["train"] == 800
+    assert all(r.split == "train" for r in recs if r.group == 0)

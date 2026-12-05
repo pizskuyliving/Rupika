@@ -1,6 +1,6 @@
 # Rupika ML
 
-Pipeline model pendeteksi nominal uang kertas Rupiah: dataset publik Roboflow → gabung dan bersihkan → latih YOLO11n (pembanding YOLOv8n) → ekspor ONNX FP32, FP16, INT8 untuk ONNX Runtime Web.
+Pipeline model pendeteksi nominal uang kertas Rupiah: dataset publik Roboflow → gabung dan bersihkan → latih YOLO11n → ekspor ONNX FP32, FP16, INT8 untuk ONNX Runtime Web.
 
 Kelas (indeks = keluaran model, urut nilai): `0:1000, 1:2000, 2:5000, 3:10000, 4:20000, 5:50000, 6:100000`.
 
@@ -22,7 +22,6 @@ python -m rupika_ml.merge --out data/rupika
 
 # 3. Latih (metrik test otomatis tersimpan di runs/<nama>/test_metrics.json)
 python -m rupika_ml.train --model yolo11n.pt --name yolo11n
-python -m rupika_ml.train --model yolov8n.pt --name yolov8n
 
 # 4. Ekspor dan evaluasi ONNX
 python -m rupika_ml.export --weights runs/yolo11n/weights/best.pt --out exports/yolo11n --naive
