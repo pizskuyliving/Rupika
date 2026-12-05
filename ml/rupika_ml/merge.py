@@ -60,6 +60,7 @@ class SourceStats:
     dropped_unknown_class: int = 0
     dropped_unreadable: int = 0
     dropped_duplicate: int = 0
+    similar_but_different_labels: int = 0
     boxes_ignored: int = 0
     polygons_converted: int = 0
     invalid_lines: int = 0
@@ -133,10 +134,23 @@ def _hash_all(records: list[Record], stats: dict[str, SourceStats], workers: int
     return ok
 
 
+def label_signature(r: Record) -> tuple[int, ...]:
+    """Kelas yang ada di gambar (urut, dengan jumlah). Dua gambar hanya dianggap sama bila tanda ini sama."""
+    return tuple(sorted(b.cls for b in r.boxes))
+
+
 def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[str, SourceStats]):
-    """Kelompokkan duplikat; buang salinan yang identik, simpan variasi dalam kelompok yang sama."""
+    """Kelompokkan duplikat; buang salinan yang identik, simpan variasi dalam kelompok yang sama.
+
+    dHash 8x8 hanya menangkap bentuk kasar. Pada latar polos (potongan video), uang berbeda pecahan
+    di posisi yang sama bisa punya hash hampir sama. Pasangan mirip yang labelnya berbeda tetap
+    dikelompokkan (masuk split yang sama, jadi tidak bocor) tetapi tidak dibuang.
+    """
     uf = UnionFind(len(records))
+    sigs = [label_signature(r) for r in records]
     for i, j in near_duplicate_pairs([r.hashes for r in records], max_dist):
+        if sigs[i] != sigs[j]:
+            stats[records[j].source].similar_but_different_labels += 1
         uf.union(i, j)
     by_base: dict[tuple[str, str], int] = {}
     for i, r in enumerate(records):
@@ -162,8 +176,10 @@ def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[s
         chosen: list[Record] = []
         for i in idxs:
             r = records[i]
+            sig = label_signature(r)
             dup = any(
-                hamming(r.hashes[0], c.hashes[0]) <= max_dist or hamming(r.hashes[1], c.hashes[0]) <= max_dist
+                label_signature(c) == sig
+                and (hamming(r.hashes[0], c.hashes[0]) <= max_dist or hamming(r.hashes[1], c.hashes[0]) <= max_dist)
                 for c in chosen
             )
             if dup:
@@ -275,11 +291,12 @@ def report_markdown(rep: dict) -> str:
     cols = list(CLASSES) + [BG]
     lines = ["# Laporan penggabungan dataset Rupika", ""]
     lines += ["## Per sumber", "",
-              "| Sumber | Gambar | Dipakai | Duplikat | Kelas tak dikenal | Rusak | Poligon->bbox "
-              "| Kotak diabaikan | Lisensi |",
-              "|---|---|---|---|---|---|---|---|---|"]
+              "| Sumber | Gambar | Dipakai | Duplikat | Mirip tapi beda label | Kelas tak dikenal | Rusak "
+              "| Poligon->bbox | Kotak diabaikan | Lisensi |",
+              "|---|---|---|---|---|---|---|---|---|---|"]
     for sid, s in rep["sources"].items():
         lines.append(f"| {sid} | {s['images']} | {s['kept']} | {s['dropped_duplicate']} | "
+                     f"{s['similar_but_different_labels']} | "
                      f"{s['dropped_unknown_class']} | {s['dropped_unreadable']} | {s['polygons_converted']} | "
                      f"{s['boxes_ignored']} | {s['license']} |")
     lines += ["", "## Kotak per kelas per sumber (setelah dedup)", "",

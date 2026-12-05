@@ -59,7 +59,8 @@ def test_merge_end_to_end(tmp_path):
     a, b = rep["sources"]["a"], rep["sources"]["b"]
     assert a["images"] == 32 and b["images"] == 5
     assert b["dropped_unknown_class"] == 1
-    assert b["dropped_duplicate"] == 2  # b_dup_a1, b_dup_t1
+    # b_dup_t1 = salinan t1 dengan label sama -> dibuang; b_dup_a1 mirip a1 tapi labelnya beda -> disimpan
+    assert b["dropped_duplicate"] == 1 and b["similar_but_different_labels"] == 1
     assert b["boxes_ignored"] == 1 and b["polygons_converted"] == 2
     assert rep["duplicate_groups_shared"] == {"a & b": 2}
     assert b["class_map"]["1rb"] == "1000" and b["class_map"]["koin_500"] == "ignore"
@@ -84,7 +85,10 @@ def test_merge_end_to_end(tmp_path):
     assert data["names"][0] == "1000" and data["names"][6] == "100000"
     n_imgs = sum(1 for _ in (out / "images").rglob("*.jpg"))
     n_lbls = sum(1 for _ in (out / "labels").rglob("*.txt"))
-    assert n_imgs == n_lbls == a["kept"] + b["kept"] == 34
+    assert n_imgs == n_lbls == a["kept"] + b["kept"] == 35
+    # gambar mirip berlabel beda tetap satu split dengan pasangannya (tidak bocor)
+    assert len({p.parent.name for p in (out / "images").rglob("*a1_jpg*")} |
+               {p.parent.name for p in (out / "images").rglob("b__b_dup_a1*")}) == 1
     assert (out / "report.md").read_text().startswith("# Laporan")
 
 
@@ -95,3 +99,19 @@ def test_dry_run_writes_only_report(tmp_path):
     out = tmp_path / "audit"
     merge.main(["--config", str(_config(tmp_path, bench="a")), "--raw-dir", str(raw), "--out", str(out), "--dry-run"])
     assert sorted(p.name for p in out.iterdir()) == ["report.json", "report.md"]
+
+
+def test_similar_images_with_different_labels_are_kept(tmp_path):
+    """Uang beda pecahan di latar polos yang sama: hash mirip, tapi bukan duplikat."""
+    raw = tmp_path / "raw"
+    _make_source(raw, "a", ["1000", "2000"], [
+        ("train", "x1", 7, ["0 0.5 0.5 0.3 0.3"]),
+        ("train", "x2", 7, ["1 0.5 0.5 0.3 0.3"]),  # gambar sama persis, label beda
+        ("train", "x3", 7, ["0 0.5 0.5 0.3 0.3"]),  # duplikat sungguhan dari x1
+    ])
+    _make_source(raw, "b", ["1000"], [("train", "y", 8, ["0 0.5 0.5 0.2 0.2"])])
+    out = tmp_path / "out"
+    merge.main(["--config", str(_config(tmp_path, bench="a")), "--raw-dir", str(raw), "--out", str(out), "--dry-run"])
+    a = json.loads((out / "report.json").read_text())["sources"]["a"]
+    assert a["kept"] == 2 and a["dropped_duplicate"] == 1
+    assert a["similar_but_different_labels"] == 2
