@@ -42,7 +42,7 @@ sources:
     version: 1
     url: https://universe.roboflow.com/dimass-workspace-yitm4/deteksi-uang-iqyu6
     license: Public Domain
-    use: true
+    use: false  # tidak dipakai 2026-12-05: hampir separuh label koin, bingkai video mirip-mirip
     note: 8.194 potongan video latar abu-abu, ~1.000 label per pecahan + 4 kelas koin (diabaikan); banyak bingkai hampir sama
 
   # --- Dipilih 2026-12-05 setelah melihat contoh gambar; di-fork ke folder Rupika (versi 1 = auto-orient, tanpa augmentasi) ---
