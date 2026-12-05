@@ -38,6 +38,7 @@ def hamming(a: int, b: int) -> int:
 class UnionFind:
     def __init__(self, n: int) -> None:
         self.parent = list(range(n))
+        self.size = [1] * n
 
     def find(self, x: int) -> int:
         while self.parent[x] != x:
@@ -45,10 +46,17 @@ class UnionFind:
             x = self.parent[x]
         return x
 
-    def union(self, a: int, b: int) -> None:
+    def union(self, a: int, b: int, max_size: int | None = None) -> bool:
+        """Gabungkan dua himpunan. Dengan max_size, batalkan bila hasilnya melebihi batas (False)."""
         ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.parent[max(ra, rb)] = min(ra, rb)
+        if ra == rb:
+            return True
+        if max_size is not None and self.size[ra] + self.size[rb] > max_size:
+            return False
+        lo, hi = min(ra, rb), max(ra, rb)
+        self.parent[hi] = lo
+        self.size[lo] += self.size[hi]
+        return True
 
     def groups(self) -> list[int]:
         return [self.find(i) for i in range(len(self.parent))]

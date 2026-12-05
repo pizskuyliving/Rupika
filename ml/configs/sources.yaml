@@ -24,6 +24,7 @@ split:
 
 dedupe:
   max_dist: 4  # jarak Hamming dHash 64-bit; <= 4 dianggap gambar yang sama
+  max_group: 50  # batas ukuran kelompok mirip agar rantai kemiripan tidak merusak split 80/10/10
 
 sources:
   # --- Di folder Rupika (workspace user) ---

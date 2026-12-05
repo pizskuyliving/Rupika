@@ -61,6 +61,7 @@ class SourceStats:
     dropped_unreadable: int = 0
     dropped_duplicate: int = 0
     similar_but_different_labels: int = 0
+    links_skipped: int = 0
     boxes_ignored: int = 0
     polygons_converted: int = 0
     invalid_lines: int = 0
@@ -139,25 +140,22 @@ def label_signature(r: Record) -> tuple[int, ...]:
     return tuple(sorted(b.cls for b in r.boxes))
 
 
-def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[str, SourceStats]):
+def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[str, SourceStats],
+           max_group: int = 50):
     """Kelompokkan duplikat; buang salinan yang identik, simpan variasi dalam kelompok yang sama.
 
-    Pengelompokan memakai pemimpin (lihat dedupe.leader_groups) agar tidak berantai.
-    dHash 8x8 hanya menangkap bentuk kasar: pada latar polos, uang beda pecahan di posisi sama bisa
-    punya hash hampir sama. Gambar mirip yang labelnya berbeda tetap satu kelompok (satu split,
-    tidak bocor) tetapi tidak dibuang.
+    Urutan penggabungan: (1) salinan augmentasi `.rf.` dari foto asli yang sama, (2) pasangan
+    gambar-pemimpin dHash dari yang paling mirip. Ukuran kelompok dibatasi max_group: tautan yang
+    akan melampaui batas dilewati (dicatat di stats.links_skipped) supaya rantai kemiripan pada latar
+    polos tidak membentuk satu kelompok raksasa yang merusak pembagian 80/10/10.
+    dHash 8x8 hanya menangkap bentuk kasar: gambar mirip yang labelnya berbeda tetap satu kelompok
+    (satu split, tidak bocor) tetapi tidak dibuang.
     """
     prio = {s: k for k, s in enumerate(order)}
     ordering = sorted(range(len(records)), key=lambda i: (prio[records[i].source], str(records[i].image)))
     records[:] = [records[i] for i in ordering]
     sigs = [label_signature(r) for r in records]
-    leader = leader_groups([r.hashes for r in records], max_dist)
     uf = UnionFind(len(records))
-    for i, g in enumerate(leader):
-        if g != i:
-            if sigs[i] != sigs[g]:
-                stats[records[i].source].similar_but_different_labels += 1
-            uf.union(i, g)
     by_base: dict[tuple[str, str], int] = {}
     for i, r in enumerate(records):
         key = (r.source, r.base)
@@ -165,6 +163,18 @@ def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[s
             uf.union(by_base[key], i)
         else:
             by_base[key] = i
+    leader = leader_groups([r.hashes for r in records], max_dist)
+    links = []
+    for i, g in enumerate(leader):
+        if g != i:
+            if sigs[i] != sigs[g]:
+                stats[records[i].source].similar_but_different_labels += 1
+            h, hf = records[i].hashes
+            d = min(hamming(h, records[g].hashes[0]), hamming(hf, records[g].hashes[0]))
+            links.append((d, i, g))
+    for _, i, g in sorted(links):
+        if not uf.union(i, g, max_group):
+            stats[records[i].source].links_skipped += 1
     roots = uf.groups()
     members: dict[int, list[int]] = defaultdict(list)
     for i, g in enumerate(roots):
@@ -324,6 +334,8 @@ def build_report(records, stats, overlap, cfg, sources) -> dict:
         "benchmark": cfg.benchmark,
         "seed": cfg.seed,
         "dedupe_max_dist": cfg.dedupe_max_dist,
+        "dedupe_max_group": cfg.dedupe_max_group,
+        "links_skipped": sum(stats[s.id].links_skipped for s in sources),
     }
 
 
@@ -359,7 +371,9 @@ def report_markdown(rep: dict) -> str:
     lines.append("")
     lines.append(f"Kelompok: {rep['groups']}, terbesar {rep['largest_group']} gambar. "
                  f"Kolom {BG} = jumlah gambar tanpa kotak. Seed {rep['seed']}, "
-                 f"ambang dHash {rep['dedupe_max_dist']}, benchmark: {rep['benchmark'] or '-'}.")
+                 f"ambang dHash {rep['dedupe_max_dist']}, batas kelompok {rep.get('dedupe_max_group')} "
+                 f"({rep.get('links_skipped', 0)} tautan kemiripan dilewati), "
+                 f"benchmark: {rep['benchmark'] or '-'}.")
     for lg in rep.get("largest_groups", []):
         src = ", ".join(f"{k} {v}" for k, v in lg["sources"].items())
         lines.append(f"- kelompok {lg['size']} gambar ({lg['split']}; {src}; {lg['bases']} nama dasar), "
@@ -393,7 +407,8 @@ def main(argv: list[str] | None = None) -> None:
         print(f"[baca] {s.id}: {stats[s.id].images} gambar, {len(recs)} lolos pemetaan kelas")
         records.extend(recs)
     records = _hash_all(records, stats, args.workers)
-    records, overlap = dedupe(records, [s.id for s in sources], cfg.dedupe_max_dist, stats)
+    records, overlap = dedupe(records, [s.id for s in sources], cfg.dedupe_max_dist, stats,
+                              cfg.dedupe_max_group)
     for r in records:
         stats[r.source].kept += 1
     assign_splits(records, cfg)

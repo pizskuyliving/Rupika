@@ -135,3 +135,21 @@ def test_assign_splits_by_image_count():
     n = {sp: sum(r.split == sp for r in recs) for sp in ("train", "val", "test")}
     assert n["test"] == 100 and n["val"] == 100 and n["train"] == 800
     assert all(r.split == "train" for r in recs if r.group == 0)
+
+
+def test_dedupe_caps_group_size():
+    from collections import Counter
+    from pathlib import Path
+
+    from rupika_ml.labels import Box
+
+    recs = []
+    for i in range(120):
+        # hash hampir sama (beda 1 bit), label berbeda posisi -> tidak dibuang, hanya dikelompokkan
+        r = merge.Record("x", "train", Path(f"f{i:03d}.jpg"), [Box(0, 0.1 + i / 200, 0.5, 0.1, 0.1)], f"f{i:03d}")
+        r.hashes = (0xF0F0F0F0F0F0F0F0 ^ (1 << (i % 64)), 0)
+        recs.append(r)
+    stats = {"x": merge.SourceStats()}
+    kept, _ = merge.dedupe(recs, ["x"], 4, stats, max_group=50)
+    assert max(Counter(r.group for r in kept).values()) <= 50
+    assert stats["x"].links_skipped > 0

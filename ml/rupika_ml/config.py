@@ -31,6 +31,7 @@ class Config:
     split: dict[str, float]
     seed: int
     dedupe_max_dist: int
+    dedupe_max_group: int
 
     def pick(self, ids: list[str] | None = None, everything: bool = False) -> list[Source]:
         if ids:
@@ -61,4 +62,5 @@ def load_config(path: Path = DEFAULT_CONFIG) -> Config:
         split=ratios,
         seed=int(split.get("seed", 0)),
         dedupe_max_dist=int(raw.get("dedupe", {}).get("max_dist", 4)),
+        dedupe_max_group=int(raw.get("dedupe", {}).get("max_group", 50)),
     )
