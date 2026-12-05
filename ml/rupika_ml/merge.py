@@ -32,7 +32,7 @@ import yaml
 
 from .classes import CLASSES, IGNORE, NAME_TO_ID, build_class_map
 from .config import DEFAULT_CONFIG, Config, Source, load_config
-from .dedupe import UnionFind, dhash_pair, hamming, near_duplicate_pairs
+from .dedupe import UnionFind, dhash_pair, hamming, leader_groups
 from .labels import Box, read_label_file
 
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
@@ -142,16 +142,22 @@ def label_signature(r: Record) -> tuple[int, ...]:
 def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[str, SourceStats]):
     """Kelompokkan duplikat; buang salinan yang identik, simpan variasi dalam kelompok yang sama.
 
-    dHash 8x8 hanya menangkap bentuk kasar. Pada latar polos (potongan video), uang berbeda pecahan
-    di posisi yang sama bisa punya hash hampir sama. Pasangan mirip yang labelnya berbeda tetap
-    dikelompokkan (masuk split yang sama, jadi tidak bocor) tetapi tidak dibuang.
+    Pengelompokan memakai pemimpin (lihat dedupe.leader_groups) agar tidak berantai.
+    dHash 8x8 hanya menangkap bentuk kasar: pada latar polos, uang beda pecahan di posisi sama bisa
+    punya hash hampir sama. Gambar mirip yang labelnya berbeda tetap satu kelompok (satu split,
+    tidak bocor) tetapi tidak dibuang.
     """
-    uf = UnionFind(len(records))
+    prio = {s: k for k, s in enumerate(order)}
+    ordering = sorted(range(len(records)), key=lambda i: (prio[records[i].source], str(records[i].image)))
+    records[:] = [records[i] for i in ordering]
     sigs = [label_signature(r) for r in records]
-    for i, j in near_duplicate_pairs([r.hashes for r in records], max_dist):
-        if sigs[i] != sigs[j]:
-            stats[records[j].source].similar_but_different_labels += 1
-        uf.union(i, j)
+    leader = leader_groups([r.hashes for r in records], max_dist)
+    uf = UnionFind(len(records))
+    for i, g in enumerate(leader):
+        if g != i:
+            if sigs[i] != sigs[g]:
+                stats[records[i].source].similar_but_different_labels += 1
+            uf.union(i, g)
     by_base: dict[tuple[str, str], int] = {}
     for i, r in enumerate(records):
         key = (r.source, r.base)
@@ -164,7 +170,6 @@ def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[s
     for i, g in enumerate(roots):
         members[g].append(i)
 
-    prio = {s: k for k, s in enumerate(order)}
     kept: list[Record] = []
     overlap: Counter[tuple[str, str]] = Counter()
     for gid, idxs in members.items():
@@ -267,7 +272,10 @@ def build_report(records, stats, overlap, cfg, sources) -> dict:
         for b in r.boxes:
             per_split[r.split][CLASSES[b.cls]] += 1
             per_source_cls[r.source][CLASSES[b.cls]] += 1
+    group_sizes = Counter(r.group for r in records)
     return {
+        "largest_group": max(group_sizes.values(), default=0),
+        "groups": len(group_sizes),
         "sources": {
             s.id: {
                 "dataset": f"{s.workspace}/{s.project} v{s.version}",
@@ -317,7 +325,8 @@ def report_markdown(rep: dict) -> str:
         lines.append(f"| {sp} | {rep['images_per_split'].get(sp, 0)} | "
                      + " | ".join(str(c.get(k, 0)) for k in cols) + " |")
     lines.append("")
-    lines.append(f"Kolom {BG} = jumlah gambar tanpa kotak. Seed {rep['seed']}, "
+    lines.append(f"Kelompok: {rep['groups']}, terbesar {rep['largest_group']} gambar. "
+                 f"Kolom {BG} = jumlah gambar tanpa kotak. Seed {rep['seed']}, "
                  f"ambang dHash {rep['dedupe_max_dist']}, benchmark: {rep['benchmark'] or '-'}.")
     return "\n".join(lines) + "\n"
 
@@ -352,6 +361,11 @@ def main(argv: list[str] | None = None) -> None:
     for r in records:
         stats[r.source].kept += 1
     assign_splits(records, cfg)
+    n = Counter(r.split for r in records)
+    for sp, want in cfg.split.items():
+        got = n[sp] / max(1, len(records))
+        if abs(got - want) > 0.05:
+            print(f"[PERINGATAN] split {sp} {got:.0%} (target {want:.0%}); cek kelompok terbesar di laporan")
 
     if args.out.exists() and not args.dry_run:
         shutil.rmtree(args.out)

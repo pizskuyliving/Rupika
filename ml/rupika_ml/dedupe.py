@@ -79,3 +79,37 @@ def near_duplicate_pairs(
             if hamming(h, hj) <= max_dist or hamming(hf, hj) <= max_dist:
                 pairs.add((i, j))
     return sorted(pairs)
+
+
+def leader_groups(hashes: list[tuple[int, int]], max_dist: int = 4) -> list[int]:
+    """Kelompokkan gambar ke "pemimpin" terdekat (diproses sesuai urutan daftar).
+
+    Tidak seperti union-find, cara ini tidak berantai: setiap anggota berjarak <= max_dist dari
+    pemimpinnya, sehingga ribuan bingkai video berlatar polos tidak menyatu jadi satu kelompok raksasa.
+    Mengembalikan indeks pemimpin untuk tiap gambar (pemimpin menunjuk dirinya sendiri).
+    """
+    if max_dist >= N_BANDS:
+        raise ValueError(f"max_dist harus < {N_BANDS}")
+    shift = HASH_BITS // N_BANDS
+    mask = (1 << shift) - 1
+    buckets: dict[tuple[int, int], list[int]] = defaultdict(list)
+    group = [-1] * len(hashes)
+    for i, (h, hf) in enumerate(hashes):
+        best, best_d = -1, max_dist + 1
+        seen: set[int] = set()
+        for q in (h, hf):
+            for band in range(N_BANDS):
+                for j in buckets.get((band, (q >> (band * shift)) & mask), ()):
+                    if j in seen:
+                        continue
+                    seen.add(j)
+                    d = min(hamming(h, hashes[j][0]), hamming(hf, hashes[j][0]))
+                    if d < best_d or (d == best_d and j < best):
+                        best, best_d = j, d
+        if best >= 0:
+            group[i] = best
+        else:
+            group[i] = i
+            for band in range(N_BANDS):
+                buckets[(band, (h >> (band * shift)) & mask)].append(i)
+    return group

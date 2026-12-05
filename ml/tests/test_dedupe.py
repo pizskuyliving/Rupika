@@ -48,3 +48,19 @@ def test_union_find():
     uf.union(3, 4)
     g = uf.groups()
     assert g[0] == g[3] == g[4] and g[1] != g[0] and g[2] != g[1]
+
+
+def test_leader_groups_do_not_chain():
+    from rupika_ml.dedupe import leader_groups
+
+    # rantai: tiap hash berjarak 3 bit dari sebelumnya; union-find akan menyatukan semuanya
+    hs, h = [], 0
+    for k in range(10):
+        hs.append((h, 0xFFFF_FFFF_FFFF_FFFF))
+        h ^= 0b111 << (3 * k)
+    g = leader_groups(hs, max_dist=4)
+    assert len(set(g)) > 1
+    for i, lead in enumerate(g):
+        assert hamming(hs[i][0], hs[lead][0]) <= 4
+    # salinan persis masuk ke pemimpin yang sama
+    assert leader_groups([(5, 0), (5, 0), (5 ^ 1, 0)]) == [0, 0, 0]

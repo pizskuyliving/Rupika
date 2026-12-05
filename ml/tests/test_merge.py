@@ -114,4 +114,4 @@ def test_similar_images_with_different_labels_are_kept(tmp_path):
     merge.main(["--config", str(_config(tmp_path, bench="a")), "--raw-dir", str(raw), "--out", str(out), "--dry-run"])
     a = json.loads((out / "report.json").read_text())["sources"]["a"]
     assert a["kept"] == 2 and a["dropped_duplicate"] == 1
-    assert a["similar_but_different_labels"] == 2
+    assert a["similar_but_different_labels"] == 1  # x2 bergabung ke pemimpin x1
