@@ -62,7 +62,7 @@ def test_merge_end_to_end(tmp_path):
     # b_dup_t1 = salinan t1 dengan label sama -> dibuang; b_dup_a1 mirip a1 tapi labelnya beda -> disimpan
     assert b["dropped_duplicate"] == 1 and b["similar_but_different_labels"] == 1
     assert b["boxes_ignored"] == 1 and b["polygons_converted"] == 2
-    assert rep["duplicate_groups_shared"] == {"a & b": 2}
+    assert rep["duplicate_groups_shared"] == {"a & b": 1}  # b_dup_t1 dibuang, b_dup_a1 sekelompok a1
     assert b["class_map"]["1rb"] == "1000" and b["class_map"]["koin_500"] == "ignore"
 
     # gambar test benchmark ada di test dan di bench.txt
@@ -146,10 +146,12 @@ def test_dedupe_caps_group_size():
     recs = []
     for i in range(120):
         # hash hampir sama (beda 1 bit), label berbeda posisi -> tidak dibuang, hanya dikelompokkan
-        r = merge.Record("x", "train", Path(f"f{i:03d}.jpg"), [Box(0, 0.1 + i / 200, 0.5, 0.1, 0.1)], f"f{i:03d}")
+        boxes = [Box(i % 7, 0.5, 0.5, 0.1, 0.1)] * (1 + i // 7)  # tanda label unik per gambar
+        r = merge.Record("x", "train", Path(f"f{i:03d}.jpg"), boxes, f"f{i:03d}")
         r.hashes = (0xF0F0F0F0F0F0F0F0 ^ (1 << (i % 64)), 0)
         recs.append(r)
     stats = {"x": merge.SourceStats()}
     kept, _ = merge.dedupe(recs, ["x"], 4, stats, max_group=50)
+    assert len(kept) == 120
     assert max(Counter(r.group for r in kept).values()) <= 50
     assert stats["x"].links_skipped > 0

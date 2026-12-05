@@ -155,30 +155,41 @@ def dedupe(records: list[Record], order: list[str], max_dist: int, stats: dict[s
     ordering = sorted(range(len(records)), key=lambda i: (prio[records[i].source], str(records[i].image)))
     records[:] = [records[i] for i in ordering]
     sigs = [label_signature(r) for r in records]
+    leader = leader_groups([r.hashes for r in records], max_dist)
+
+    def dist(i: int, g: int) -> int:
+        h, hf = records[i].hashes
+        return min(hamming(h, records[g].hashes[0]), hamming(hf, records[g].hashes[0]))
+
+    # 1) duplikat murni: mirip pemimpinnya DAN labelnya sama -> dibuang (tidak bergantung batas kelompok)
+    dropped = set()
+    for i, g in enumerate(leader):
+        if g != i:
+            if sigs[i] == sigs[g]:
+                dropped.add(i)
+                stats[records[i].source].dropped_duplicate += 1
+            else:
+                stats[records[i].source].similar_but_different_labels += 1
+    # 2) pengelompokan sisa gambar untuk pembagian split
     uf = UnionFind(len(records))
     by_base: dict[tuple[str, str], int] = {}
     for i, r in enumerate(records):
+        if i in dropped:
+            continue
         key = (r.source, r.base)
         if key in by_base:
             uf.union(by_base[key], i)
         else:
             by_base[key] = i
-    leader = leader_groups([r.hashes for r in records], max_dist)
-    links = []
-    for i, g in enumerate(leader):
-        if g != i:
-            if sigs[i] != sigs[g]:
-                stats[records[i].source].similar_but_different_labels += 1
-            h, hf = records[i].hashes
-            d = min(hamming(h, records[g].hashes[0]), hamming(hf, records[g].hashes[0]))
-            links.append((d, i, g))
-    for _, i, g in sorted(links):
+    links = sorted((dist(i, g), i, g) for i, g in enumerate(leader) if g != i and i not in dropped)
+    for _, i, g in links:
         if not uf.union(i, g, max_group):
             stats[records[i].source].links_skipped += 1
     roots = uf.groups()
     members: dict[int, list[int]] = defaultdict(list)
     for i, g in enumerate(roots):
-        members[g].append(i)
+        if i not in dropped:
+            members[g].append(i)
 
     kept: list[Record] = []
     overlap: Counter[tuple[str, str]] = Counter()
