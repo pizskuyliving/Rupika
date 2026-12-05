@@ -1,0 +1,87 @@
+"""Uji bagian ONNX (FP16, INT8 dengan head dikecualikan) pada model mainan bernama node ala YOLO."""
+
+import numpy as np
+import pytest
+from PIL import Image
+
+onnx = pytest.importorskip("onnx")
+ort = pytest.importorskip("onnxruntime")
+pytest.importorskip("onnxconverter_common")
+
+from onnx import TensorProto, helper, numpy_helper  # noqa: E402
+
+from rupika_ml.export import export_fp16, export_int8, head_nodes, letterbox  # noqa: E402
+
+
+def _toy_model(path):
+    rng = np.random.default_rng(0)
+    w0 = numpy_helper.from_array(rng.standard_normal((4, 3, 3, 3)).astype(np.float32), "w0")
+    w1 = numpy_helper.from_array(rng.standard_normal((4, 4, 3, 3)).astype(np.float32), "w1")
+    w2 = numpy_helper.from_array(rng.standard_normal((11, 4, 1, 1)).astype(np.float32), "w2")
+    nodes = [
+        helper.make_node("Conv", ["images", "w0"], ["a"], name="/model.0/conv/Conv", pads=[1, 1, 1, 1], strides=[2, 2]),
+        helper.make_node("Relu", ["a"], ["b"], name="/model.0/act/Relu"),
+        helper.make_node("Conv", ["b", "w1"], ["c"], name="/model.1/conv/Conv", pads=[1, 1, 1, 1], strides=[2, 2]),
+        helper.make_node("Conv", ["c", "w2"], ["d"], name="/model.23/cv2/Conv"),
+        helper.make_node("Flatten", ["d"], ["output0"], name="/model.23/Flatten", axis=2),
+    ]
+    g = helper.make_graph(
+        nodes, "toy",
+        [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 3, 64, 64])],
+        [helper.make_tensor_value_info("output0", TensorProto.FLOAT, None)],
+        [w0, w1, w2],
+    )
+    m = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)])
+    m.metadata_props.add(key="names", value="{0: '1000'}")
+    onnx.save(m, str(path))
+    return m
+
+
+def test_head_nodes_picks_last_block(tmp_path):
+    m = _toy_model(tmp_path / "m.onnx")
+    assert head_nodes(m) == ["/model.23/cv2/Conv", "/model.23/Flatten"]
+
+
+def test_letterbox_shape(tmp_path):
+    p = tmp_path / "x.jpg"
+    Image.new("RGB", (200, 100), (255, 0, 0)).save(p)
+    a = letterbox(p, 64)
+    assert a.shape == (1, 3, 64, 64) and a.dtype == np.float32
+    assert abs(a[0, 0, 0, 0] - 114 / 255) < 1e-6  # padding atas
+    assert a[0, 0, 32, 32] > 0.95  # isi merah
+
+
+def test_fp16_and_int8(tmp_path):
+    fp32 = tmp_path / "toy_fp32.onnx"
+    _toy_model(fp32)
+    imgs = []
+    for i in range(4):
+        p = tmp_path / f"c{i}.jpg"
+        Image.fromarray((np.random.default_rng(i).random((80, 80, 3)) * 255).astype(np.uint8)).save(p)
+        imgs.append(p)
+
+    export_fp16(fp32, tmp_path / "toy_fp16.onnx")
+    n = export_int8(fp32, tmp_path, "toy", imgs, 64, naive=True)
+    assert n == 2
+    assert not (tmp_path / "toy_prep.onnx").exists()
+
+    x = letterbox(imgs[0], 64)
+    ref = ort.InferenceSession(str(fp32)).run(None, {"images": x})[0]
+    for name in ("toy_fp16", "toy_int8", "toy_int8_naive"):
+        m = onnx.load(str(tmp_path / f"{name}.onnx"))
+        assert {p.key for p in m.metadata_props} == {"names"}
+        out = ort.InferenceSession(str(tmp_path / f"{name}.onnx")).run(None, {"images": x})[0]
+        assert out.shape == ref.shape and out.dtype == np.float32
+        assert np.corrcoef(out.ravel(), ref.ravel())[0, 1] > 0.9
+
+    q = onnx.load(str(tmp_path / "toy_int8.onnx"))
+    # body terkuantisasi; bobot Conv head tetap float pada int8, terkuantisasi pada int8_naive
+    def weight_is_quantized(model, node_name):
+        node = [nd for nd in model.graph.node if nd.name == node_name][0]
+        prod = {o: nd for nd in model.graph.node for o in nd.output}
+        return node.input[1] in prod and prod[node.input[1]].op_type == "DequantizeLinear"
+
+    assert weight_is_quantized(q, "/model.1/conv/Conv")
+    assert not weight_is_quantized(q, "/model.23/cv2/Conv")
+    naive = onnx.load(str(tmp_path / "toy_int8_naive.onnx"))
+    assert weight_is_quantized(naive, "/model.23/cv2/Conv")

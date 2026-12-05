@@ -1,0 +1,102 @@
+# Daftar sumber dataset Rupika.
+#
+# Alur pemilihan:
+#   1. Fork kandidat ke workspace Roboflow sendiri, folder "Rupika", lalu buat versi
+#      TANPA augmentasi (augmentasi dilakukan Ultralytics saat training).
+#   2. Ganti workspace/project/version kandidat di bawah ke salinan di workspace sendiri.
+#   3. Audit semua:  python -m rupika_ml.download --all
+#                    python -m rupika_ml.merge --all --dry-run --out data/audit
+#      Laporan data/audit/report.md: jumlah per kelas, duplikat antar sumber, poligon, kelas tak dikenal.
+#   4. Set use: true untuk sumber yang dipilih. Urutan daftar = prioritas saat dedup
+#      (salinan duplikat yang dipertahankan berasal dari sumber paling atas).
+#
+# class_overrides: nama kelas sumber -> "1000".."100000" | "ignore" (kotak dibuang)
+#                  | "drop_image" (gambar dibuang). Tanpa override, nama ditebak otomatis
+#                  (rupika_ml/classes.py); koin, palsu, dan Rp75.000 otomatis diabaikan.
+
+benchmark: irdv  # gambar test sumber ini dipaksa masuk test dan dievaluasi terpisah (pembanding hasil lama)
+
+split:
+  train: 0.8
+  val: 0.1
+  test: 0.1
+  seed: 0
+
+dedupe:
+  max_dist: 4  # jarak Hamming dHash 64-bit; <= 4 dianggap gambar yang sama
+
+sources:
+  # --- Sudah ada di folder Rupika (workspace user) ---
+  - id: irdv
+    workspace: muhammads-workspace-acw92
+    project: indonesia-rupiah-detection-lkpto
+    version: 1
+    url: https://universe.roboflow.com/indonesia-rupiah-currency-dataset/indonesia-rupiah-detection
+    license: CC BY 4.0
+    use: true
+    note: dataset awal (1.143 gambar, 800/229/114), Rp2.000 hanya 60 label
+
+  - id: deteksi
+    workspace: muhammads-workspace-acw92
+    project: deteksi-uang-iqyu6-totrj
+    version: 1
+    url: https://universe.roboflow.com/dimass-workspace-yitm4/deteksi-uang-iqyu6
+    license: Public Domain
+    use: true
+    note: 8.194 gambar, ~1.000 label per pecahan kertas + 4 kelas koin (diabaikan); kemungkinan emisi 2022
+
+  # --- Kandidat publik (belum di-fork; use: false sampai dipilih) ---
+  - id: adelia
+    workspace: coin-new
+    project: uang-rupiah-kertas-dan-koin-by-adelia-clarissa-zzt2j
+    version: 11
+    url: https://universe.roboflow.com/coin-new/uang-rupiah-kertas-dan-koin-by-adelia-clarissa-zzt2j
+    license: CC BY 4.0
+    use: false
+    note: 9.000 gambar, label hampir semua poligon, potongan video berlatar hitam, emisi 2022
+    class_overrides: {"1rb": "1000", "500": "ignore"}
+
+  - id: money1
+    workspace: tugas-akhir-cgcmw
+    project: dataset-money1
+    version: 2
+    url: https://universe.roboflow.com/tugas-akhir-cgcmw/dataset-money1
+    license: CC BY 4.0
+    use: false
+    note: 7.316 gambar, semua di split train, 7 kelas sama persis
+
+  - id: craft
+    workspace: craft-model
+    project: rupiah-currentcy-public-v2
+    version: 8
+    url: https://universe.roboflow.com/craft-model/rupiah-currentcy-public-v2
+    license: Public Domain
+    use: false
+    note: 3.405 gambar, resize 640 reflect edges, ada kelas 75000 (diabaikan)
+
+  - id: upnvj
+    workspace: 2210511040-mahasiswa-upnvj-ac-id
+    project: dataset-uang-rupiah-kertas
+    version: 7
+    url: https://universe.roboflow.com/2210511040-mahasiswa-upnvj-ac-id/dataset-uang-rupiah-kertas
+    license: CC BY 4.0
+    use: false
+    note: 2.896 gambar, sudah di-stretch ke 320x320 (resolusi rendah)
+
+  - id: finalkertas
+    workspace: final-xkyim
+    project: final-kertas
+    version: 2
+    url: https://universe.roboflow.com/final-xkyim/final-kertas
+    license: CC BY 4.0
+    use: false
+    note: 6.410 gambar, 7 kelas (1rb..100rb); final-rb dan final-rbb tampak salinannya
+
+  - id: teamkito
+    workspace: teamkito-labs
+    project: uang-wfprv
+    version: 3
+    url: https://universe.roboflow.com/teamkito-labs/uang-wfprv
+    license: CC BY 4.0
+    use: false
+    note: versi 3 berisi augmentasi rotasi (9.780 dari 5.435 asli); fork dan buat versi tanpa augmentasi bila dipilih

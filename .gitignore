@@ -1,4 +1,22 @@
-node_modules
-dist
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Data dan hasil training (besar; simpan di Google Drive)
+ml/data/
+ml/runs/
+ml/exports/
+ml/results/
+*.pt
+*.onnx
+
+# Rahasia
+.env
+
+# Umum
+node_modules/
+dist/
 *.log
 .DS_Store
