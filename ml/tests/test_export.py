@@ -102,7 +102,7 @@ def test_int8_tune_methods(tmp_path, method):
         Image.fromarray(arr).save(img_dir / f"c{i}.jpg")
         (lbl_dir / f"c{i}.txt").write_text(f"{i % 3} 0.5 0.5 0.2 0.2\n")
     int8_tune.main(["--fp32", str(fp32), "--out", str(tmp_path / "out"), "--tag", method, "--method", method,
-                    "--calib-dir", str(img_dir), "--calib-images", "4", "--stratified",
+                    "--calib-dir", str(img_dir), "--calib-images", "6", "--stratified",
                     "--keep-float", "/model.1/", "--imgsz", "64"])
     dst = tmp_path / "out" / f"toy_int8_{method}.onnx"
     q = onnx.load(str(dst))

@@ -73,7 +73,10 @@ def quantize(fp32: Path, dst: Path, images: list[Path], imgsz: int, method: str,
         "entropy": CalibrationMethod.Entropy,
         "percentile": CalibrationMethod.Percentile,
     }
-    extra = {"CalibMaxIntermediateOutputs": 25}  # batasi RAM saat mengumpulkan histogram
+    # Batasi RAM saat mengumpulkan aktivasi. ONNX Runtime gagal ("No data is collected") bila jumlah
+    # gambar habis dibagi ukuran potongan, jadi pilih ukuran yang menyisakan sisa.
+    chunk = next(k for k in range(25, 60) if len(images) % k)
+    extra = {"CalibMaxIntermediateOutputs": chunk}
     if method == "percentile":
         extra["CalibPercentile"] = percentile
     try:
