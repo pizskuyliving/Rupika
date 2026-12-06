@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import tempfile
 from collections import defaultdict
 from pathlib import Path
@@ -74,10 +75,16 @@ def analyze(fp32: Path, qdq: Path, images: list[Path], imgsz: int) -> list[dict]
     input_name = float_model.graph.input[0].name
     blocks = producer_blocks(float_model)
     with tempfile.TemporaryDirectory() as tmp:
+        # ORT menulis <nama>-inferred.onnx di samping model; folder input Kaggle hanya-baca,
+        # jadi salin dulu ke folder sementara.
+        src_f = Path(tmp) / "float.onnx"
+        src_q = Path(tmp) / "qdq.onnx"
+        shutil.copy(fp32, src_f)
+        shutil.copy(qdq, src_q)
         aug_f = Path(tmp) / "float_aug.onnx"
         aug_q = Path(tmp) / "qdq_aug.onnx"
-        modify_model_output_intermediate_tensors(str(fp32), str(aug_f))
-        modify_model_output_intermediate_tensors(str(qdq), str(aug_q))
+        modify_model_output_intermediate_tensors(str(src_f), str(aug_f))
+        modify_model_output_intermediate_tensors(str(src_q), str(aug_q))
         f_act = collect_activations(str(aug_f), make_reader(input_name, images, imgsz))
         q_act = collect_activations(str(aug_q), make_reader(input_name, images, imgsz))
     errors = compute_activation_error(create_activation_matching(q_act, f_act))

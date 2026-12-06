@@ -1,5 +1,7 @@
 """Uji bagian ONNX (FP16, INT8 dengan head dikecualikan) pada model mainan bernama node ala YOLO."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -130,7 +132,7 @@ def test_pick_calibration_stratified(tmp_path):
     assert len(chosen) == 8 and n1 == 4
 
 
-def test_int8_sensitivity_ranks_blocks(tmp_path):
+def test_int8_sensitivity_ranks_blocks(tmp_path, monkeypatch):
     from rupika_ml import int8_sensitivity, int8_tune
 
     fp32 = tmp_path / "toy_fp32.onnx"
@@ -146,6 +148,16 @@ def test_int8_sensitivity_ranks_blocks(tmp_path):
     int8_tune.main(["--fp32", str(fp32), "--out", str(tmp_path / "q"), "--tag", "mm", "--calib-dir", str(img_dir),
                     "--calib-images", "5", "--imgsz", "64"])
     out = tmp_path / "sens.json"
+    from onnxruntime.quantization import qdq_loss_debug
+
+    real = qdq_loss_debug.modify_model_output_intermediate_tensors
+    sources = []
+
+    def spy(src, dst, *a, **k):
+        sources.append(Path(src))
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(qdq_loss_debug, "modify_model_output_intermediate_tensors", spy)
     int8_sensitivity.main(["--fp32", str(fp32), "--qdq", str(tmp_path / "q" / "toy_int8_mm.onnx"),
                            "--img-dir", str(img_dir), "--images", "3", "--imgsz", "64", "--out", str(out)])
     import json
@@ -155,6 +167,8 @@ def test_int8_sensitivity_ranks_blocks(tmp_path):
     assert "/model.23/" not in blocks  # head float: tidak ada pasangan QDQ
     assert set(blocks) <= {"/model.0/", "/model.1/"} and blocks
     assert rows == sorted(rows, key=lambda r: r["qdq_sqnr_min"])
+    # ORT menulis file *-inferred.onnx di samping model: jangan di folder input (hanya-baca di Kaggle)
+    assert sources and all(p.parent not in (fp32.parent, tmp_path / "q") for p in sources)
 
 
 def test_histogram_calibration_is_chunked(tmp_path, monkeypatch):
