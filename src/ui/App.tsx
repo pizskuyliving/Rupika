@@ -53,7 +53,7 @@ function Detector({ onBench }: { onBench: () => void }) {
   const rafRef = useRef(0)
   const [status, setStatus] = useState<Status>('idle')
   const [message, setMessage] = useState('Tekan Mulai, lalu arahkan kamera ke uang.')
-  const emptyRef = useRef(0)
+  const lastAnnounceRef = useRef(Number.NEGATIVE_INFINITY)
   const debug = params.has('debug')
   const [raw, setRaw] = useState('')
   const [ms, setMs] = useState<number | null>(null)
@@ -127,10 +127,14 @@ function Detector({ onBench }: { onBench: () => void }) {
           setFps(fpsRef.current.tick(performance.now()))
           const top = m.detections[0] ? { classId: m.detections[0].classId, score: m.detections[0].score } : null
           if (debug) setRaw(m.detections.slice(0, 3).map((d) => `${classValue(d.classId)}:${d.score.toFixed(2)}`).join('  ') || '-')
-          emptyRef.current = top ? 0 : emptyRef.current + 1
-          if (emptyRef.current === 8) setMessage('Mencari uang...')
-          const announced = stabilizerRef.current.push(top, performance.now())
+          const now = performance.now()
+          const announced = stabilizerRef.current.push(top, now)
+          // Teks nominal hanya bertahan 3 detik agar tidak menyesatkan saat uang sudah berganti.
+          if (announced === null && now - lastAnnounceRef.current > 3000) {
+            setMessage(top ? 'Memeriksa...' : 'Mencari uang...')
+          }
           if (announced !== null) {
+            lastAnnounceRef.current = now
             const text = speechText(announced)
             setMessage(text)
             speak(text)
