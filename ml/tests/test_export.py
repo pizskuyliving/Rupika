@@ -85,3 +85,46 @@ def test_fp16_and_int8(tmp_path):
     assert not weight_is_quantized(q, "/model.23/cv2/Conv")
     naive = onnx.load(str(tmp_path / "toy_int8_naive.onnx"))
     assert weight_is_quantized(naive, "/model.23/cv2/Conv")
+
+
+@pytest.mark.parametrize("method", ["minmax", "entropy", "percentile"])
+def test_int8_tune_methods(tmp_path, method):
+    from rupika_ml import int8_tune
+
+    fp32 = tmp_path / "toy_fp32.onnx"
+    _toy_model(fp32)
+    img_dir = tmp_path / "images" / "train"
+    lbl_dir = tmp_path / "labels" / "train"
+    img_dir.mkdir(parents=True)
+    lbl_dir.mkdir(parents=True)
+    for i in range(6):
+        arr = (np.random.default_rng(i).random((80, 80, 3)) * 255).astype(np.uint8)
+        Image.fromarray(arr).save(img_dir / f"c{i}.jpg")
+        (lbl_dir / f"c{i}.txt").write_text(f"{i % 3} 0.5 0.5 0.2 0.2\n")
+    int8_tune.main(["--fp32", str(fp32), "--out", str(tmp_path / "out"), "--tag", method, "--method", method,
+                    "--calib-dir", str(img_dir), "--calib-images", "4", "--stratified",
+                    "--keep-float", "/model.1/", "--imgsz", "64"])
+    dst = tmp_path / "out" / f"toy_int8_{method}.onnx"
+    q = onnx.load(str(dst))
+    # node /model.1/ dan head tetap float: bobot w1 dan w2 tidak dikuantisasi
+    qinits = {i.name for i in q.graph.initializer}
+    assert not any(n.startswith("w1_quantized") or n.startswith("w2_quantized") for n in qinits)
+    sess = ort.InferenceSession(str(dst), providers=["CPUExecutionProvider"])
+    out = sess.run(None, {"images": np.zeros((1, 3, 64, 64), np.float32)})[0]
+    assert np.isfinite(out).all() and 11 in out.shape
+
+
+def test_pick_calibration_stratified(tmp_path):
+    from rupika_ml.int8_tune import pick_calibration
+
+    img_dir = tmp_path / "images" / "train"
+    lbl_dir = tmp_path / "labels" / "train"
+    img_dir.mkdir(parents=True)
+    lbl_dir.mkdir(parents=True)
+    for i in range(30):
+        Image.new("RGB", (8, 8)).save(img_dir / f"x{i}.jpg")
+        cls = 0 if i < 24 else 1  # kelas 0 jauh lebih banyak
+        (lbl_dir / f"x{i}.txt").write_text(f"{cls} 0.5 0.5 0.2 0.2\n")
+    chosen = pick_calibration(img_dir, 8, 0, stratified=True)
+    n1 = sum(int(p.stem[1:]) >= 24 for p in chosen)
+    assert len(chosen) == 8 and n1 == 4
