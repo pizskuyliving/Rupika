@@ -6,6 +6,7 @@ import { Stabilizer } from '../core/stabilizer'
 import { FpsMeter } from '../core/stats'
 import type { WorkerIn, WorkerOut } from '../worker/inference.worker'
 import Bench from './Bench'
+import { setTorch, torchSupported } from './torch'
 import { loadWorker } from './worker-client'
 import './App.css'
 
@@ -63,12 +64,16 @@ function Detector({ onBench }: { onBench: () => void }) {
   const [variant, setVariant] = useState<ModelVariant>(isModelVariant(qModel) ? qModel : DEFAULT_VARIANT)
   const [threads, setThreads] = useState(Math.min(TOP_THREADS, Number(params.get('threads')) || TOP_THREADS))
   const [loadInfo, setLoadInfo] = useState('')
+  const [torchOk, setTorchOk] = useState(false)
+  const [torchOn, setTorchOn] = useState(false)
 
   const stop = useCallback(() => {
     cancelAnimationFrame(rafRef.current)
     const v = videoRef.current
     ;(v?.srcObject as MediaStream | null)?.getTracks().forEach((t) => t.stop())
     if (v) v.srcObject = null
+    setTorchOk(false)
+    setTorchOn(false)
     workerRef.current?.terminate()
     workerRef.current = null
     busyRef.current = false
@@ -112,6 +117,11 @@ function Detector({ onBench }: { onBench: () => void }) {
       if (!video) return
       video.srcObject = stream
       await video.play()
+      // Seperti Cash Reader: senter langsung menyala agar cahaya konsisten (matikan dengan ?torch=0).
+      if (torchSupported(stream)) {
+        setTorchOk(true)
+        if (params.get('torch') !== '0') setTorchOn(await setTorch(stream, true))
+      }
 
       const { worker, loadMs, numThreads } = await loadWorker(variant, threads)
       workerRef.current = worker
@@ -161,9 +171,24 @@ function Detector({ onBench }: { onBench: () => void }) {
       <video ref={videoRef} playsInline muted className="preview" aria-hidden="true" />
       <canvas ref={canvasRef} width={MODEL_SIZE} height={MODEL_SIZE} hidden />
       {status === 'running' || status === 'loading' ? (
-        <button type="button" className="btn" onClick={stop}>
-          Berhenti
-        </button>
+        <>
+          <button type="button" className="btn" onClick={stop}>
+            Berhenti
+          </button>
+          {torchOk && (
+            <button
+              type="button"
+              className="btn secondary"
+              aria-pressed={torchOn}
+              onClick={() => {
+                const stream = videoRef.current?.srcObject as MediaStream | null
+                void setTorch(stream, !torchOn).then((ok) => ok && setTorchOn(!torchOn))
+              }}
+            >
+              {torchOn ? 'Matikan senter' : 'Nyalakan senter'}
+            </button>
+          )}
+        </>
       ) : (
         <button type="button" className="btn" onClick={() => void start()}>
           Mulai
