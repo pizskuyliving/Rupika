@@ -55,7 +55,7 @@ def pick_calibration(img_dir: Path, n: int, seed: int, stratified: bool) -> list
 
 
 def quantize(fp32: Path, dst: Path, images: list[Path], imgsz: int, method: str,
-             keep_float: list[str], percentile: float) -> int:
+             keep_float: list[str], percentile: float, chunk: int = 25) -> int:
     import onnx
     from onnxruntime.quantization import CalibrationMethod, QuantFormat, QuantType, quantize_static
     from onnxruntime.quantization.shape_inference import quant_pre_process
@@ -74,8 +74,9 @@ def quantize(fp32: Path, dst: Path, images: list[Path], imgsz: int, method: str,
         "percentile": CalibrationMethod.Percentile,
     }
     # Batasi RAM saat mengumpulkan aktivasi. ONNX Runtime gagal ("No data is collected") bila jumlah
-    # gambar habis dibagi ukuran potongan, jadi pilih ukuran yang menyisakan sisa.
-    chunk = next(k for k in range(25, 60) if len(images) % k)
+    # gambar habis dibagi ukuran potongan, jadi pilih ukuran yang menyisakan sisa. Entropy/percentile
+    # menyimpan histogram semua tensor, jadi di Colab (12 GB) potongan harus kecil (mis. 4).
+    chunk = next(k for k in range(max(chunk, 2), chunk + 40) if len(images) % k)
     extra = {"CalibMaxIntermediateOutputs": chunk}
     if method == "percentile":
         extra["CalibPercentile"] = percentile
@@ -111,6 +112,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--keep-float", nargs="*", default=[])
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--chunk", type=int, default=25, help="gambar per potongan kalibrasi (hemat RAM)")
     args = ap.parse_args(argv)
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -119,7 +121,8 @@ def main(argv: list[str] | None = None) -> None:
     if not images:
         raise SystemExit(f"Tidak ada gambar kalibrasi di {args.calib_dir}")
     dst = args.out / f"{stem}_int8_{args.tag}.onnx"
-    excluded = quantize(args.fp32, dst, images, args.imgsz, args.method, args.keep_float, args.percentile)
+    excluded = quantize(args.fp32, dst, images, args.imgsz, args.method, args.keep_float, args.percentile,
+                        args.chunk)
     info = {
         "file": dst.name,
         "size_mb": round(dst.stat().st_size / 1e6, 2),
