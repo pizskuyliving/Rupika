@@ -54,6 +54,41 @@ def pick_calibration(img_dir: Path, n: int, seed: int, stratified: bool) -> list
     return chosen
 
 
+def _chunk_histogram_calibration(chunk: int):
+    """Ganti sementara HistogramCalibrater.collect_data agar membaca `chunk` gambar per putaran.
+    Mengembalikan fungsi untuk memulihkan versi asli."""
+    from onnxruntime.quantization import calibrate
+    from onnxruntime.quantization.calibrate import CalibrationDataReader
+
+    original = calibrate.HistogramCalibrater.collect_data
+
+    class _Batch(CalibrationDataReader):
+        def __init__(self, items):
+            self._it = iter(items)
+
+        def get_next(self):
+            return next(self._it, None)
+
+    def collect_in_chunks(self, data_reader):
+        while True:
+            batch = []
+            while len(batch) < chunk:
+                item = data_reader.get_next()
+                if not item:
+                    break
+                batch.append(item)
+            if not batch:
+                break
+            original(self, _Batch(batch))
+
+    calibrate.HistogramCalibrater.collect_data = collect_in_chunks
+
+    def restore():
+        calibrate.HistogramCalibrater.collect_data = original
+
+    return restore
+
+
 def quantize(fp32: Path, dst: Path, images: list[Path], imgsz: int, method: str,
              keep_float: list[str], percentile: float, chunk: int = 25) -> int:
     import onnx
@@ -73,13 +108,17 @@ def quantize(fp32: Path, dst: Path, images: list[Path], imgsz: int, method: str,
         "entropy": CalibrationMethod.Entropy,
         "percentile": CalibrationMethod.Percentile,
     }
-    # Batasi RAM saat mengumpulkan aktivasi. ONNX Runtime gagal ("No data is collected") bila jumlah
-    # gambar habis dibagi ukuran potongan, jadi pilih ukuran yang menyisakan sisa. Entropy/percentile
-    # menyimpan histogram semua tensor, jadi di Colab (12 GB) potongan harus kecil (mis. 4).
-    chunk = next(k for k in range(max(chunk, 2), chunk + 40) if len(images) % k)
-    extra = {"CalibMaxIntermediateOutputs": chunk}
+    # Batasi RAM saat mengumpulkan aktivasi. MinMax: ORT memproses per potongan sendiri, tapi gagal
+    # ("No data is collected") bila jumlah gambar habis dibagi ukuran potongan, jadi pilih ukuran yang
+    # menyisakan sisa. Entropy/percentile: ORT menyimpan aktivasi SEMUA gambar sebelum membuat
+    # histogram (opsi potongan diabaikan) sehingga RAM habis; collect_data dibungkus agar histogram
+    # dibangun bertahap per potongan (histogram ORT memang bisa digabung).
+    extra = {}
+    if method == "minmax":
+        extra["CalibMaxIntermediateOutputs"] = next(k for k in range(max(chunk, 2), chunk + 40) if len(images) % k)
     if method == "percentile":
         extra["CalibPercentile"] = percentile
+    restore = _chunk_histogram_calibration(chunk) if method != "minmax" else None
     try:
         quantize_static(
             str(prep),
@@ -96,6 +135,8 @@ def quantize(fp32: Path, dst: Path, images: list[Path], imgsz: int, method: str,
         copy_metadata(base, dst)
     finally:
         prep.unlink(missing_ok=True)
+        if restore:
+            restore()
     return len(exclude)
 
 
@@ -112,7 +153,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--keep-float", nargs="*", default=[])
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--chunk", type=int, default=25, help="gambar per potongan kalibrasi (hemat RAM)")
+    ap.add_argument("--chunk", type=int, default=25, help="gambar per potongan kalibrasi (kecilkan bila RAM habis)")
     args = ap.parse_args(argv)
 
     args.out.mkdir(parents=True, exist_ok=True)

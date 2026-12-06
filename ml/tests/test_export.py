@@ -155,3 +155,44 @@ def test_int8_sensitivity_ranks_blocks(tmp_path):
     assert "/model.23/" not in blocks  # head float: tidak ada pasangan QDQ
     assert set(blocks) <= {"/model.0/", "/model.1/"} and blocks
     assert rows == sorted(rows, key=lambda r: r["qdq_sqnr_min"])
+
+
+def test_histogram_calibration_is_chunked(tmp_path, monkeypatch):
+    """Entropy/percentile: ORT mengabaikan CalibMaxIntermediateOutputs, jadi kita potong sendiri."""
+    from onnxruntime.quantization import calibrate
+
+    from rupika_ml import int8_tune
+
+    seen = []
+    original = calibrate.HistogramCalibrater.collect_data
+
+    def spy(self, reader):
+        n = 0
+        items = []
+        while (x := reader.get_next()):
+            items.append(x)
+            n += 1
+        seen.append(n)
+
+        class R(calibrate.CalibrationDataReader):
+            def __init__(self):
+                self._it = iter(items)
+
+            def get_next(self):
+                return next(self._it, None)
+
+        return original(self, R())
+
+    monkeypatch.setattr(calibrate.HistogramCalibrater, "collect_data", spy)
+    fp32 = tmp_path / "toy_fp32.onnx"
+    _toy_model(fp32)
+    img_dir = tmp_path / "images" / "train"
+    img_dir.mkdir(parents=True)
+    for i in range(5):
+        arr = (np.random.default_rng(i).random((80, 80, 3)) * 255).astype(np.uint8)
+        Image.fromarray(arr).save(img_dir / f"c{i}.jpg")
+    int8_tune.main(["--fp32", str(fp32), "--out", str(tmp_path / "out"), "--tag", "p", "--method", "percentile",
+                    "--calib-dir", str(img_dir), "--calib-images", "5", "--chunk", "2", "--imgsz", "64"])
+    assert seen == [2, 2, 1]
+    assert calibrate.HistogramCalibrater.collect_data is spy  # dipulihkan setelah kuantisasi
+    assert (tmp_path / "out" / "toy_int8_p.onnx").exists()
