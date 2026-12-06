@@ -20,3 +20,7 @@ node_modules/
 dist/
 *.log
 .DS_Store
+
+# PWA
+public/ort/
+!public/models/*.onnx
