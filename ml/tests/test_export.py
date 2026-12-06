@@ -128,3 +128,30 @@ def test_pick_calibration_stratified(tmp_path):
     chosen = pick_calibration(img_dir, 8, 0, stratified=True)
     n1 = sum(int(p.stem[1:]) >= 24 for p in chosen)
     assert len(chosen) == 8 and n1 == 4
+
+
+def test_int8_sensitivity_ranks_blocks(tmp_path):
+    from rupika_ml import int8_sensitivity, int8_tune
+
+    fp32 = tmp_path / "toy_fp32.onnx"
+    _toy_model(fp32)
+    img_dir = tmp_path / "images" / "val"
+    lbl_dir = tmp_path / "labels" / "val"
+    img_dir.mkdir(parents=True)
+    lbl_dir.mkdir(parents=True)
+    for i in range(5):
+        arr = (np.random.default_rng(i).random((80, 80, 3)) * 255).astype(np.uint8)
+        Image.fromarray(arr).save(img_dir / f"v{i}.jpg")
+        (lbl_dir / f"v{i}.txt").write_text(f"{i % 2} 0.5 0.5 0.2 0.2\n")
+    int8_tune.main(["--fp32", str(fp32), "--out", str(tmp_path / "q"), "--tag", "mm", "--calib-dir", str(img_dir),
+                    "--calib-images", "5", "--imgsz", "64"])
+    out = tmp_path / "sens.json"
+    int8_sensitivity.main(["--fp32", str(fp32), "--qdq", str(tmp_path / "q" / "toy_int8_mm.onnx"),
+                           "--img-dir", str(img_dir), "--images", "3", "--imgsz", "64", "--out", str(out)])
+    import json
+
+    rows = json.loads(out.read_text())
+    blocks = [r["block"] for r in rows]
+    assert "/model.23/" not in blocks  # head float: tidak ada pasangan QDQ
+    assert set(blocks) <= {"/model.0/", "/model.1/"} and blocks
+    assert rows == sorted(rows, key=lambda r: r["qdq_sqnr_min"])
